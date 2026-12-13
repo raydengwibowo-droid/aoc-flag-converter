@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AOC Flag Converter</title>
+<style>
+:root{color-scheme:dark;--bg:#10131b;--panel:#1a2030;--line:#30394d;--text:#eef2ff;--muted:#aab4ca;--accent:#79a7ff}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#10131b,#171e2d);color:var(--text);font:15px system-ui, sans-serif}
+main{max-width:900px;margin:auto;padding:22px 16px 40px}
+h1{margin:0;font-size:clamp(25px,5vw,38px)}.sub{color:var(--muted);margin:6px 0 20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin:14px 0}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:13px}
+label{display:block;color:var(--muted);font-size:13px;margin-bottom:6px}
+input,select,button{font:inherit}input[type=number],select{width:100%;background:#101522;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:10px}
+input[type=file]{width:100%;color:var(--muted)}input[type=range]{width:100%;accent-color:var(--accent)}
+button{border:0;border-radius:10px;padding:11px 15px;font-weight:700;cursor:pointer;background:var(--accent);color:#101522}
+button.secondary{background:#30394d;color:var(--text)}button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:14px}
+.previewWrap{display:flex;justify-content:center;align-items:center;min-height:210px;background:#0c1019;border:1px dashed #3a455c;border-radius:12px;padding:12px;overflow:auto}
+canvas{image-rendering:pixelated;max-width:100%;height:auto;background:repeating-conic-gradient(#222a3a 0% 25%,#151b28 0% 50%) 50%/16px 16px}
+#sourceCanvas{display:none}.hint{color:var(--muted);font-size:13px;line-height:1.5}.stat{font-variant-numeric:tabular-nums;color:#c9d7f5;margin-top:9px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center}
+@media(max-width:480px){main{padding:16px 11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>🇮🇩 AOC Flag Converter</h1>
+  <p class="sub">Ubah gambar jadi bendera pixel-art untuk diedit atau dijadikan referensi di Ages of Conflict.</p>
+
+  <section class="panel">
+    <label for="file">1. Pilih gambar (PNG, JPG, atau WebP)</label>
+    <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+    <p class="hint">Tips: gambar bendera dengan bentuk sederhana dan kontras tinggi biasanya menghasilkan pixel art yang lebih jelas.</p>
+  </section>
+
+  <section class="panel">
+    <div class="controls">
+      <div><label for="w">Lebar pixel</label><input id="w" type="number" min="4" max="256" value="36"></div>
+      <div><label for="h">Tinggi pixel</label><input id="h" type="number" min="4" max="256" value="24"></div>
+      <div><label for="colors">Jumlah warna</label><input id="colors" type="number" min="2" max="32" value="8"></div>
+      <div><label for="fit">Cara menyesuaikan gambar</label><select id="fit"><option value="contain">Utuh (tanpa dipotong)</option><option value="cover">Penuhi bidang (dipotong)</option><option value="stretch">Tarik ke ukuran bendera</option></select></div>
+    </div>
+    <div class="actions">
+      <button id="convert" disabled>Konversi gambar</button>
+      <button id="reset" class="secondary">Reset</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="row"><strong>2. Preview pixel flag</strong><span id="dimensions" class="hint">36 × 24 px</span></div>
+    <div class="previewWrap" style="margin-top:12px"><canvas id="result" width="36" height="24"></canvas></div>
+    <div id="stats" class="stat">Belum ada gambar.</div>
+    <div class="actions">
+      <button id="download" disabled>Download PNG</button>
+      <button id="grid" class="secondary" disabled>Tampilkan grid: OFF</button>
+    </div>
+  </section>
+  <p class="hint">Catatan: ini converter gambar-ke-pixel-art, bukan converter file skenario AOC. PNG hasilnya bisa dipakai sebagai referensi saat menggambar ulang bendera di editor game, jika editor game mendukung input manual.</p>
+  <canvas id="sourceCanvas"></canvas>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const file=$('file'), w=$('w'), h=$('h'), colors=$('colors'), fit=$('fit');
+const out=$('result'), ctx=out.getContext('2d',{willReadFrequently:true});
+const src=$('sourceCanvas'), sctx=src.getContext('2d',{willReadFrequently:true});
+let image=null, hasResult=false, showGrid=false;
+
+function clamp(v,min,max){return Math.max(min,Math.min(max,v))}
+function validSettings(){
+  const width=clamp(parseInt(w.value)||36,4,256), height=clamp(parseInt(h.value)||24,4,256);
+  const count=clamp(parseInt(colors.value)||8,2,32);
+  w.value=width;h.value=height;colors.value=count;
+  return {width,height,count};
+}
+function drawToSource(img){
+  const {width,height}=validSettings();
+  src.width=width;src.height=height;
+  sctx.clearRect(0,0,width,height);
+  const iw=img.naturalWidth||img.width, ih=img.naturalHeight||img.height;
+  if(fit.value==='stretch'){sctx.drawImage(img,0,0,width,height);return}
+  const scale=fit.value==='cover'?Math.max(width/iw,height/ih):Math.min(width/iw,height/ih);
+  const dw=iw*scale, dh=ih*scale;
+  sctx.drawImage(img,(width-dw)/2,(height-dh)/2,dw,dh);
+}
+function quantize(data,n){
+  // Median-cut palette, then map each pixel to its nearest palette color.
+  const pixels=[];
+  for(let i=0;i<data.length;i+=4) pixels.push([data[i],data[i+1],data[i+2]]);
+  let boxes=[pixels];
+  while(boxes.length<n){
+    let best=-1,bestRange=-1,bestChannel=0;
+    boxes.forEach((box,idx)=>{
+      if(box.length<2)return;
+      for(let c=0;c<3;c++){
+        let vals=box.map(p=>p[c]), range=Math.max(...vals)-Math.min(...vals);
+        if(range>bestRange){bestRange=range;best=idx;bestChannel=c}
+      }
+    });
+    if(best<0)break;
+    const box=boxes.splice(best,1)[0].sort((a,b)=>a[bestChannel]-b[bestChannel]);
+    const mid=Math.floor(box.length/2);
+    boxes.push(box.slice(0,mid),box.slice(mid));
+  }
+  const palette=boxes.map(box=>box.reduce((a,p)=>[a[0]+p[0],a[1]+p[1],a[2]+p[2]],[0,0,0]).map(v=>Math.round(v/box.length)));
+  for(let i=0;i<data.length;i+=4){
+    let best=palette[0],dist=Infinity;
+    for(const p of palette){const d=(data[i]-p[0])**2+(data[i+1]-p[1])**2+(data[i+2]-p[2])**2;if(d<dist){dist=d;best=p}}
+    data[i]=best[0];data[i+1]=best[1];data[i+2]=best[2];data[i+3]=255;
+  }
+  return palette.length;
+}
+function renderGrid(){
+  if(!hasResult)return;
+  const {width,height}=validSettings();
+  // Draw a crisp enlarged preview while keeping the underlying PNG at true pixel dimensions.
+  const scale=Math.max(4,Math.min(16,Math.floor(640/width)));
+  out.style.width=(width*scale)+'px';out.style.height=(height*scale)+'px';
+  if(showGrid){
+    ctx.save();ctx.strokeStyle='rgba(0,0,0,.42)';ctx.lineWidth=.045;
+    for(let x=0;x<=width;x++){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke()}
+    for(let y=0;y<=height;y++){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(width,y);ctx.stroke()}
+    ctx.restore();
+  }
+}
+function convert(){
+  if(!image)return;
+  const {width,height,count}=validSettings();
+  drawToSource(image);
+  const data=sctx.getImageData(0,0,width,height);
+  const used=quantize(data.data,count);
+  out.width=width;out.height=height;ctx.putImageData(data,0,0);
+  hasResult=true;$('download').disabled=false;$('grid').disabled=false;
+  $('dimensions').textContent=`${width} × ${height} px`;
+  $('stats').textContent=`Selesai • ${width*height} pixel • sekitar ${used} warna`;
+  $('grid').textContent=`Tampilkan grid: ${showGrid?'ON':'OFF'}`;
+  renderGrid();
+}
+file.addEventListener('change',()=>{
+  const f=file.files&&file.files[0];if(!f)return;
+  const url=URL.createObjectURL(f),img=new Image();
+  img.onload=()=>{image=img;$('convert').disabled=false;convert();URL.revokeObjectURL(url)};
+  img.onerror=()=>{alert('Gambar tidak bisa dibuka. Coba file PNG atau JPG lain.');URL.revokeObjectURL(url)};
+  img.src=url;
+});
+$('convert').addEventListener('click',convert);
+$('download').addEventListener('click',()=>{
+  if(!hasResult)return;
+  const a=document.createElement('a');a.download=`aoc-flag-${out.width}x${out.height}.png`;a.href=out.toDataURL('image/png');a.click();
+});
+$('grid').addEventListener('click',()=>{showGrid=!showGrid;$('grid').textContent=`Tampilkan grid: ${showGrid?'ON':'OFF'}`;renderGrid()});
+$('reset').addEventListener('click',()=>{
+  image=null;file.value='';$('convert').disabled=true;$('download').disabled=true;$('grid').disabled=true;
+  hasResult=false;showGrid=false;ctx.clearRect(0,0,out.width,out.height);out.width=36;out.height=24;out.style.width='';out.style.height='';
+  $('dimensions').textContent='36 × 24 px';$('stats').textContent='Belum ada gambar.';$('grid').textContent='Tampilkan grid: OFF';
+});
+[w,h,colors,fit].forEach(el=>el.addEventListener('change',()=>{validSettings();if(image)convert();else $('dimensions').textContent=`${validSettings().width} × ${validSettings().height} px`}));
+</script>
+</body>
+</html>
